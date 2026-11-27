@@ -1,0 +1,13 @@
+{
+  "name": "alastrix-backend",
+  "version": "1.0.0",
+  "description": "Alastrix Express streaming AI proxy",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "license": "GPL-3.0",
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

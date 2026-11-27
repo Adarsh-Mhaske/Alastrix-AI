@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Alastrix — Implementation to Final Output</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { max-width: 900px; margin: 0 auto; padding: 2rem; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #333; background: #fff; }
+  h1, h2, h3 { color: #2c3e50; }
+  h1 { font-size: 2.5rem; margin-bottom: 0.5rem; }
+  h2 { font-size: 2rem; margin: 2rem 0 1rem; border-bottom: 2px solid #e9ecef; padding-bottom: 0.5rem; }
+  h3 { font-size: 1.5rem; margin: 1.5rem 0 0.5rem; }
+  code { background: #f4f4f4; padding: 0.2em 0.4em; border-radius: 3px; font-family: "Courier New", monospace; font-size: 0.9em; }
+  pre { background: #f4f4f4; padding: 1rem; border-radius: 5px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin: 1.5rem 0; }
+  th, td { border: 1px solid #ddd; padding: 0.75rem; text-align: left; }
+  th { background: #f8f9fa; }
+  .step-card { background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; padding: 1.5rem; margin: 1rem 0; }
+  .step-badge { display: inline-block; padding: 0.2em 0.5em; font-size: 0.75em; font-weight: bold; color: #fff; background: #0d6efd; border-radius: 3px; margin-right: 0.5em; }
+  .ok { color: #198754; font-weight: bold; }
+  .critical { border-left: 4px solid #dc3545; background: #fdf2f2; padding: 1rem; margin: 1rem 0; }
+  ul { margin: 0.5rem 0; }
+  li { margin-bottom: 0.3rem; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #1a1a2e; color: #e0e0e0; }
+    :root { color-scheme: dark; }
+    .step-card { background: #2d2d3a; border-color: #444; }
+  }
+  @page { size: A4; margin: 2cm; }
+  .print-break { page-break-before: always; }
+</style>
+</head>
+<body>
+<h1>Alastrix — Implementation to Final Output</h1>
+
+<h2>Build Order (Steps 1–9)</h2>
+<p>Implemented sequentially, each step verified before the next. Follows AGENTS.md hard rules: contextIsolation: true, nodeIntegration: false, no hardcoded API keys, real model IDs only, visible recording indicator.</p>
+
+<div class="step-card">
+<h3><span class="step-badge">STEP 1</span> Overlay Shell</h3>
+<ul>
+  <li>Frameless, transparent, alwaysOnTop BrowserWindow with click-through handles</li>
+  <li>Opacity slider (25%–100%), draggable header bar, resize handles</li>
+  <li><code>&lt;app-shell&gt;</code> Lit component with header + empty body slot</li>
+  <li>Strict CSP: <code>default-src 'self'; script-src 'self'; ...</code></li>
+  <li>Verification: <code>npm start</code> opens overlay; drag/resize/opacity all work</li>
+</ul>
+</div>
+
+<div class="step-card">
+<h3><span class="step-badge">STEP 2</span> Encrypted Storage &amp; Settings</h3>
+<ul>
+  <li><code>src/main/storage.js</code>: config.json in <code>app.getPath('userData')</code>; credentials.enc.json via Electron <code>safeStorage</code></li>
+  <li>Refuses to save plaintext keys when encryption unavailable (no fallback)</li>
+  <li>Preload exposes <code>getConfig / setConfig / setApiKey / deleteAllData</code></li>
+  <li>Settings view: Gemini/Groq key fields, language selector (English/Hindi/Hinglish), opacity slider, "Delete all data"</li>
+  <li>Verification: key persists across restart, encrypted on disk, no plaintext leak</li>
+</ul>
+</div>
+
+<div class="step-card">
+<h3><span class="step-badge">STEP 3</span> Providers &amp; Chat UI</h3>
+<ul>
+  <li><code>src/providers/gemini.js</code>: SSE streaming via <code>:streamGenerateContent?alt=sse</code>, real model IDs</li>
+  <li><code>src/providers/groq.js</code>: OpenAI-compatible SSE chat, vision model <code>meta-llama/llama-4-scout-17b-16e-instruct</code>, Whisper STT</li>
+  <li><code>src/providers/manager.js</code>: <code>streamChatWithFallback</code> — tries primary, auto-falls back to the other provider</li>
+  <li>Chat view: input box, streaming markdown (Marked), syntax highlighting (Highlight.js), real-model-ID dropdown</li>
+  <li>Verification: fallback triggers on bad key (gemini → groq); markdown/code-block rendering verified</li>
+</ul>
+</div>
+
+<div class="step-card">
+<h3><span class="step-badge">STEP 4</span> Profiles &amp; Global Hotkeys</h3>
+<ul>
+  <li>5 profiles (interview-practice, sales, meeting, presentation, negotiation) with editable systemPrompt + customInstructions</li>
+  <li>10 global hotkeys via Electron <code>globalShortcut</code> (works when another app is focused)</li>
+  <li>Customize view + Hotkeys settings screen with live key-capture recording</li>
+  <li>Click-through pill, response navigation (prev/next), scroll up/down</li>
+  <li>Verification: all 10 shortcuts registered without conflicts; profile switching changes system prompt</li>
+</ul>
+</div>
+
+<div class="step-card">
+<h3><span class="step-badge">STEP 5</span> Audio Capture &amp; STT</h3>
+<ul>
+  <li>Mic via <code>getUserMedia</code>; system audio loopback via <code>desktopCapturer</code> (<code>audio: 'loopback'</code> on Windows)</li>
+  <li>16 kHz mono WAV encoder, RMS speech/silence segmentation</li>
+  <li>Groq Whisper (<code>whisper-large-v3-turbo</code>) transcription</li>
+  <li>Settings: Audio Mode (both/speaker-only), Silence Timeout (0.5–5s)</li>
+  <li>Visible pulsing ● Recording indicator; live transcript bar; auto-submit utterance as question</li>
+  <li>Verification: mic + system audio loopback verified on Windows</li>
+</ul>
+</div>
+
+<div class="step-card">
+<h3><span class="step-badge">STEP 6</span> Screen Capture &amp; Vision</h3>
+<ul>
+  <li><code>desktopCapturer.getSources({types:['screen']}</code>) captures JPEG screenshots</li>
+  <li>Global hotkey: CommandOrControl+Shift+S</li>
+  <li>Vision model routing (Gemini inlineData / Groq image_url)</li>
+  <li>Optional interval mode (off by default, 3–60s)</li>
+  <li>Thumbnail preview in user message; prompt: "Describe and help me with what's on this screen."</li>
+  <li>Verification: capture → vision model → streamed answer verified</li>
+</ul>
+</div>
+
+<div class="step-card">
+<h3><span class="step-badge">STEP 7</span> Resume Upload &amp; Session History</h3>
+<ul>
+  <li>Resume upload: PDF (pdf-parse), TXT, DOCX (mammoth); extracted text injected into system prompt</li>
+  <li>Session history: save messages with id, title, profile, model, timestamps</li>
+  <li>History view: browse, reopen, delete sessions</li>
+  <li>Quick Notes overlay: debounced persistence</li>
+  <li>Verification: answers reference resume content; old sessions reopen correctly</li>
+</ul>
+</div>
+
+<div class="step-card">
+<h3><span class="step-badge">STEP 8</span> Express Backend Proxy</h3>
+<ul>
+  <li><code>backend/server.js</code>: Express server, holds provider keys in env vars</li>
+  <li><code>POST /chat</code> with constant-time bearer token auth (<code>crypto.timingSafeEqual</code>)</li>
+  <li>401 on invalid token; 503 if token unset</li>
+  <li>Client proxies via <code>Authorization: Bearer &lt;token&gt;</code>; no secrets in client</li>
+  <li>Verification: valid token streams; invalid token returns 401</li>
+</ul>
+</div>
+
+<div class="step-card">
+<h3><span class="step-badge">STEP 9</span> Packaging, Fuses &amp; Audit</h3>
+<ul>
+  <li>Electron Fuses: RunAsNode off, NodeOptions env off, CLI inspect off, cookie encryption on, ASAR integrity on, OnlyLoadAppFromAsar on</li>
+  <li>Strict CSP; excludes source maps, backend/, AGENTS.md, dev files from ASAR</li>
+  <li>Windows code signing (env-driven), <code>update-electron-app</code> HTTPS release feed</li>
+  <li>ASAR audit: zero keys/secrets/admin files inside package</li>
+  <li>Content protection default (<code>setContentProtection(true)</code>)</li>
+  <li>Latest model catalog: gemini-4-hydrogen, openai/gpt-oss-120b, etc.</li>
+  <li>Output: Alastrix-1.0.0 Setup.exe (~132 MB), Alastrix-win32-x64.zip (~135 MB), nupkg + RELEASES</li>
+</ul>
+</div>
+
+<h2>Final Output Artifacts</h2>
+<table>
+<tr><th>Artifact</th><th>Path</th><th>Size</th></tr>
+<tr><td>Windows Installer</td><td><code>out/make/squirrel.windows/x64/Alastrix-1.0.0 Setup.exe</code></td><td>~132 MB</td></tr>
+<tr><td>Portable ZIP</td><td><code>out/Alastrix-win32-x64/Alastrix.exe</code> + <code>out/Alastrix-win32-x64-1.0.0.zip</code></td><td>~135 MB</td></tr>
+<tr><td>Squirrel Update Feed</td><td><code>out/make/squirrel.windows/x64/RELEASES</code> + <code>.nupkg</code></td><td>—</td></tr>
+</table>
+
+<div class="critical">
+<h3>🚨 Final Audit Summary</h3>
+<ul>
+  <li>Fuses: RunAsNode DISABLED, EnableCookieEncryption ENABLED, EnableNodeOptionsEnvironmentVariable DISABLED, EnableNodeCliInspectArguments DISABLED, EnableEmbeddedAsarIntegrityValidation ENABLED, OnlyLoadAppFromAsar ENABLED</li>
+  <li>ASAR: 3,476 entries; zero backend/, AGENTS.md, .env, .map, .pfx/.p12/.pem, credentials.enc.json, dev packages, admin paths, or leaked keys</li>
+  <li>Build exit code: ForgeExit=0</li>
+</ul>
+</div>
+
+<h2>File Layout</h2>
+<pre><code>desier-clone/
+├── AGENTS.md
+├── .gitignore
+├── forge.config.js
+├── package.json
+├── package-lock.json
+├── information/
+│   ├── 01-introduction-and-features.html
+│   ├── 02-implementation-to-final-output.html
+│   └── 03-what-antigravity-done.html
+├── backend/
+│   ├── server.js
+│   ├── .env.example
+│   ├── package.json
+│   └── package-lock.json
+├── out/
+│   ├── Alastrix-win32-x64/Alastrix.exe
+│   └── make/squirrel.windows/x64/
+├── src/
+│   ├── main/{index.js,window.js,ipc.js,storage.js,audio.js,screen.js,resume.js,history.js,hotkeys.js,defaults.js,updater.js}
+│   ├── preload/preload.js
+│   ├── providers/{gemini.js,groq.js,manager.js,proxy.js,sse.js}
+│   └── renderer/{index.html,assets/,components/{AppShell,ChatView,CustomizeView,HistoryView,HotkeysView,QuickNotesOverlay,SettingsView},utils/{audioCapture,wavEncoder,markdown}}
+</code></pre>
+
+<footer style="margin-top: 3rem; padding-top: 2rem; border-top: 1px solid #e9ecef; font-size: 0.85em; color: #666;">
+Save this page as PDF (Ctrl+P) for documentation. Companion: 01-introduction-and-features.html and 03-what-antigravity-done.html
+</footer>
+</body>
+</html>

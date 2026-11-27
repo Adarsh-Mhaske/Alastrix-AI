@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Alastrix — What Antigravity (REA) Did</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { max-width: 900px; margin: 0 auto; padding: 2rem; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #333; background: #fff; }
+  h1, h2, h3 { color: #2c3e50; }
+  h1 { font-size: 2.5rem; margin-bottom: 0.5rem; }
+  h2 { font-size: 2rem; margin: 2rem 0 1rem; border-bottom: 2px solid #e9ecef; padding-bottom: 0.5rem; }
+  h3 { font-size: 1.5rem; margin: 1.5rem 0 0.5rem; }
+  code { background: #f4f4f4; padding: 0.2em 0.4em; border-radius: 3px; font-family: "Courier New", monospace; font-size: 0.9em; }
+  pre { background: #f4f4f4; padding: 1rem; border-radius: 5px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; margin: 1.5rem 0; }
+  th, td { border: 1px solid #ddd; padding: 0.75rem; text-align: left; }
+  th { background: #f8f9fa; }
+  .card { background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; padding: 1.5rem; margin: 1rem 0; }
+  .critical { border-left: 4px solid #dc3545; background: #fdf2f2; padding: 1rem; margin: 1rem 0; }
+  .ok { color: #198754; font-weight: bold; }
+  .warn { color: #ffc107; font-weight: bold; }
+  .bad { color: #dc3545; font-weight: bold; }
+  ul { margin: 0.5rem 0; }
+  li { margin-bottom: 0.3rem; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #1a1a2e; color: #e0e0e0; }
+    :root { color-scheme: dark; }
+    .card { background: #2d2d3a; border-color: #444; }
+  }
+  @page { size: A4; margin: 2cm; }
+  .print-break { page-break-before: always; }
+</style>
+</head>
+<body>
+<h1>Alastrix — What Antigravity (REA) Did</h1>
+
+<p>This document summarizes the complete static reverse-engineering analysis performed on <strong>DesierAI-1.0.0.Setup.exe</strong> using the <strong>REA (reverse-engineer-anything)</strong> skill with <code>rea-agents@6.10.1</code> CLI and static analyzers. No executables were run during analysis.</p>
+
+<h2>1. REA Environment & Dependencies Status</h2>
+
+<table>
+<tr><th>Component</th><th>Status</th><th>Details</th></tr>
+<tr><td>Node.js</td><td class="ok">✅ Installed</td><td>v26.13.1 (satisfies REA requirement 22.23.4+ / 24.22.1+ / 26.12.1+)</td></tr>
+<tr><td>npm / npx</td><td class="ok">✅ Installed</td><td>npm 11.17.0</td></tr>
+<tr><td>REA CLI (<code>rea</code>)</td><td class="bad">❌ Not global</td><td>Only in npx cache; not on PATH</td></tr>
+<tr><td>REA MCP Server (Antigravity)</td><td class="bad">❌ Not registered</td><td>Missing <code>mcp_config.json</code> entry</td></tr>
+<tr><td>REA Skill Version</td><td class="warn">⚠️ Stale</td><td>v46 vs expected v63</td></tr>
+<tr><td>Local REA Repo Clone</td><td class="warn">⚠️ Not built</td><td>No node_modules/dist</td></tr>
+<tr><td>Python</td><td class="ok">✅</td><td>3.14.10 + pefile, pyaxmlparser, playwright</td></tr>
+<tr><td>Java (JDK)</td><td class="ok">✅</td><td>OpenJDK 17.0.21.1</td></tr>
+<tr><td>ADB</td><td class="ok">✅</td><td>Android SDK platform-tools</td></tr>
+<tr><td>Browsers</td><td class="ok">✅</td><td>Chrome, Edge, Playwright Chromium/Firefox/WebKit</td></tr>
+<tr><td>Ghidra</td><td class="bad">❌</td><td>GHIDRA_INSTALL_DIR unset (needs JDK 21+ for Ghidra 12.x)</td></tr>
+<tr><td>IDA Pro</td><td class="bad">❌</td><td>REA_IDA_MCP_CONFIG unset</td></tr>
+<tr><td>JADX Headless MCP</td><td class="bad">❌</td><td>REA_JADX_MCP_JAR unset (jar missing)</td></tr>
+<tr><td>Apktool</td><td class="bad">❌</td><td>NOT_FOUND</td></tr>
+<tr><td>Frida</td><td class="bad">❌</td><td>NOT_FOUND (CLI & pip)</td></tr>
+</table>
+
+<h2>2. What Works Without Extra Engines</h2>
+<ul>
+  <li>JavaScript / Electron / ASAR analysis</li>
+  <li>Static .NET assemblies, PyInstaller EXEs, Go/Rust binaries</li>
+  <li>PE imports/certificates/resources, ELF notes, SQLite DBs</li>
+  <li>APK signatures, Flutter apps, GGUF/safetensors models</li>
+  <li>IL2CPP metadata, HAR/SAZ captures, Browser observation</li>
+</ul>
+
+<h2>3. What Requires Extra Engines</h2>
+<ul>
+  <li>Native C/C++ EXE/DLL decompilation → Ghidra 12.x + JDK 21+ (or IDA)</li>
+  <li>Android APK Java decompilation → JADX MCP JAR</li>
+</ul>
+
+<h2>4. DesierAI-1.0.0.Setup.exe — Full Static Analysis</h2>
+
+<div class="card">
+<h3>4.1 Packaging & Installer Identity</h3>
+<table>
+<tr><th>Property</th><th>Observed Value</th></tr>
+<tr><td>Product / Version</td><td>DesierAI (desier-ai v1.0.0) — "The No.1 Undetectable AI for Interviews"</td></tr>
+<tr><td>Author / Copyright</td><td>Tej (tejasbachute3@gmail.com) — Copyright © 2026 Tej (GPL-3.0 in package.json)</td></tr>
+<tr><td>File Size / SHA-256</td><td>122,304,512 bytes (~116.6 MiB) / 1f4633f80a186725f49c61962e9b85b3202e3054727ef76f3b1a81f185fec133</td></tr>
+<tr><td>Installer Wrapper</td><td>Squirrel.Windows (PE32 x86). PDB path leak: <code>C:\Users\ani\code\squirrel\squirrel.windows\build\Release\Win32\Setup.pdb</code></td></tr>
+<tr><td>Embedded Payload</td><td>PE .rsrc DATA/131 (121,934,303 bytes) — ZIP with Update.exe, RELEASES, background.gif, setupIcon.ico, <code>desier-ai-1.0.0-full.nupkg</code> (121,316,374 bytes, SHA-256 c49c72c71e128a2d733e912c95deabbfaf6f17add22a58b958b535df907ea754)</td></tr>
+<tr><td>Code Signing</td><td><strong>Unsigned</strong> — IMAGE_DIRECTORY_ENTRY_SECURITY absent in both Setup.exe and inner DesierAI.exe</td></tr>
+<tr><td>Auto-Update Repo</td><td>https://github.com/mrilo11/Desier-AI-Update (<code>update-electron-app</code>, hourly check)</td></tr>
+</table>
+</div>
+
+<div class="card">
+<h3>4.2 Inner Application Architecture (lib/net45/)</h3>
+<ul>
+  <li><strong>Runtime:</strong> Electron ^30.0.5 (DesierAI.exe, PE32+ x86_64, 177,190,400 bytes, SHA-256 2cbca526d068251f74b637d46d09987cf025f351e650359f2e92dd940989c730), built via Electron Forge ^7.8.1</li>
+  <li><strong>Updater:</strong> squirrel.exe (.NET Framework v4.5 managed Update.exe) + DesierAI_ExecutionStub.exe</li>
+  <li><strong>App Bundle:</strong> resources/app.asar (52,755,777 bytes, SHA-256 5a3f6f2cc75812e33734d6fb14e76174e7dbaa0ab1efacdebef79e8ed9449d4, 1,752 members)</li>
+  <li><strong>UI Stack:</strong> Lit (<code>lit-all-2.7.4.min.js</code>, <code>lit-core-2.7.4.min.js</code>), Marked (4.3.0), Highlight.js (11.9.0), dark/transparent glass UI (<code>index.html</code>)</li>
+  <li><strong>Cross-platform Leftover:</strong> Windows build bundles <code>SystemAudioDump</code> (96,912 bytes) — macOS ARM64 Mach-O binary</li>
+  <li><strong>Upstream Lineage:</strong> PRs cherry-picked from <code>https://github.com/sohzm/cheating-daddy</code>; architecture inspired by <code>https://github.com/Gatecrashah/transcriber</code></li>
+</ul>
+</div>
+
+<div class="card">
+<h3>4.3 App Features & Working (Static Code Analysis)</h3>
+
+<h4>A. Stealth / "Undetectable" Overlay Mechanics</h4>
+<ul>
+  <li><strong>Screen-Share Protection:</strong> <code>setContentProtection</code> toggle (<code>contentProtection</code>) hides window from screen-sharing/recording</li>
+  <li><strong>Window Stealth:</strong> <code>setAlwaysOnTop</code>, <code>setVisibleOnAllWorkspaces</code>, <code>visibleOnFullScreen</code>, <code>setSkipTaskbar</code>, adjustable transparency/opacity (<code>--bubble-opacity</code>), Click-Through Mode (<code>setIgnoreMouseEvents</code> / <code>click-through-toggled</code>)</li>
+  <li><strong>Global Hotkeys:</strong> Window move (Ctrl/Alt+Arrow), toggle visibility (Ctrl+\), click-through (Cmd+M), screenshot/solve (Ctrl+Enter/Cmd+Enter), response navigation (Ctrl+[/Ctrl+]), scroll, emergency erase</li>
+  <li><strong>Request Header & UA Spoofing:</strong> <code>webRequest.onBeforeSendHeaders</code> sets Chrome/124 Windows UA, strips <code>Sec-CH-UA*</code> / <code>X-Requested-With</code></li>
+</ul>
+
+<h4>B. Interview / Assistant Modes & Input Pipelines</h4>
+<ul>
+  <li><strong>Profiles:</strong> interview (Job Interview), sales (Sales Call), meeting (Business Meeting), presentation (Presentation), negotiation (Negotiation), exam (Exam Assistant)</li>
+  <li><strong>Live Audio Transcription:</strong> Gemini Live (<code>gemini-2.5-flash-native-audio-preview-09-2025</code>, audio/pcm;rate=24000, input/output audio transcription) + Groq <code>v1/audio/transcriptions</code></li>
+  <li><strong>Configurable:</strong> <code>silenceTimeout</code>, <code>audioMode</code> (speaker_only, etc.). Windows: SystemAudioDump skipped; Electron audio capture used</li>
+  <li><strong>Screen Capture / Vision:</strong> Periodic/hotkey screenshots → "Analyze this screen content and solve any questions or problems found. Be direct." → Groq Vision (Llama 4 Scout)</li>
+  <li><strong>Resume Context:</strong> <code>resume:process</code> — pdf-parse for PDF/TXT, DOCX "coming soon"</li>
+  <li><strong>Extras:</strong> Quick Notes overlay (<code>desier_quick_notes</code>), session history (<code>HistoryView.js</code>), English/Hindi/Hinglish conversational support</li>
+</ul>
+
+<h4>C. AI Providers & Model Aliasing</h4>
+<p>UI dropdown shows branded/alias names (<code>Desier 1.1 Pro</code>, <code>GPT-5.5 Instant</code>, <code>Gemini 3.1</code>, <code>DeepSeek-R1</code>), but backend routes to:</p>
+<ul>
+  <li><strong>Google Gemini (@google/genai):</strong> gemini-2.5-flash-native-audio-preview-09-2025, gemini-2.5-flash-lite, gemini-2.5-flash, gemini-2.0-flash-lite (optional Google Search tool)</li>
+  <li><strong>Groq (api.groq.com):</strong> llama-3.3-70b-versatile (chat), llama-4-scout-17b-16e-instruct (vision), audio transcription</li>
+  <li><strong>NVIDIA NIM:</strong> meta/llama-3.1-*, deepseek-r1, mixtral-8x*, openai/gpt-oss-120b</li>
+  <li><strong>PicoApps LLM API:</strong> https://backend.buildpicoapps.com/aero/run/llm-api?pk=... (fallback)</li>
+</ul>
+
+<h4>D. Local Data & Storage</h4>
+<ul>
+  <li>Config & history in <code>%APPDATA%/desier-ai-config/</code> (<code>config.json</code>, <code>limits.json</code>)</li>
+  <li>Credentials encrypted via Electron <code>safeStorage</code> (plaintext fallback if unavailable)</li>
+  <li>Device ID (<code>node-machine-id</code>) timeout → OS config folder <code>desier-ai-device-id.lock</code> / <code>.desier_system_data</code></li>
+</ul>
+</div>
+
+<div class="critical">
+<h3>4.4 Security, Hardening & Release Exposure Findings</h3>
+
+<table>
+<tr><th>Area</th><th>Status / Findings</th></tr>
+<tr><td>Electron Fuses</td><td>RunAsNode=disabled, EnableNodeOptionsEnvironmentVariable=disabled, EnableNodeCliInspectArguments=disabled, EnableCookieEncryption=enabled, EnableEmbeddedAsarIntegrityValidation=enabled, OnlyLoadAppFromAsar=enabled, GrantFileProtocolExtraPrivileges=enabled</td></tr>
+<tr><td>Binary Hardening</td><td>DesierAI.exe (x64): ASLR, High-Entropy VA, DEP, CFG (guard_cf + cfg_instrumented) enabled. Setup.exe (x86): ASLR, DEP, SafeSEH (30 handlers) enabled, guard_cf clear. Both unsigned.</td></tr>
+<tr><td>Code Obfuscation</td><td><code>javascript-obfuscator</code> at build (base64 + RC4 string array, controlFlowFlattening: 0.15, debugProtection, selfDefending) — but admin/, forge.config.js, AGENTS.md, models_list.json shipped without obfuscation</td></tr>
+<tr><td>🚨 Critical Exposure #1</td><td><strong>Admin Keygen Shipped:</strong> <code>app.asar</code> contains <code>admin/keygen.js</code> and <code>admin/index.html</code> in production build — plaintext HMAC-SHA256 SECRET_KEY (<code>DESIER_AI_PREMIUM_LICENSE_SECRET_KEY_V1</code>), plan tiers (1000rs Plan 280 Responses / 2000rs Plan Unlimited), key format XXXX-XXXX-XXXX-XXXX. <code>src/utils/license.js</code> <code>verifyLicense</code> hardcoded <code>{ isValid: true, isLifetime: true, expirationDate: null, maxResponses: 10 }</code></td></tr>
+<tr><td>🚨 Critical Exposure #2</td><td><strong>Embedded API Keys:</strong> <code>src/index.js</code> startup decrypts <code>GEMINI_API_KEY</code>, <code>GROQ_API_KEY</code>, <code>PICO_API_KEY</code> (plus NVIDIA and licenseSecret) from hardcoded XOR_KEY via <code>src/utils/security.js</code> into <code>process.env</code> — all provider keys extractable from binary/ASAR</td></tr>
+<tr><td>Source Maps</td><td>Shipped in app.asar (e.g., <code>node_modules/pdf-parse/lib/pdf.js/v1.9.426/build/pdf.js.map</code> with sourcesContent, <code>node_modules/gaxios/.../*.map</code>)</td></tr>
+<tr><td>Commercial Links</td><td>Pricing: https://desier.in/pricing, WhatsApp Support: https://wa.me/919764980107</td></tr>
+</table>
+
+<p><em>Note: Analysis was 100% static — DesierAI-1.0.0.Setup.exe / DesierAI.exe were NOT executed. Extracted artifacts in scratch/ directory.</em></p>
+</div>
+
+<h2>5. Extracted Artifacts Structure</h2>
+<pre><code>DesierAI-1.0.0-extracted/
+├── 1-setup-payload/           (5 files, 123,448,984 bytes)
+│   ├── Update.exe
+│   ├── RELEASES
+│   ├── background.gif
+│   ├── setupIcon.ico
+│   └── desier-ai-1.0.0-full.nupkg
+├── 2-app/                     (78 files, 311,573,740 bytes)
+│   ├── desier-ai.nuspec
+│   └── lib/net45/
+│       ├── DesierAI.exe
+│       ├── squirrel.exe
+│       ├── DesierAI_ExecutionStub.exe
+│       ├── Chromium/FFmpeg DLLs
+│       ├── locales/
+│       ├── resources/app.asar
+│       └── resources/SystemAudioDump (macOS binary)
+└── 3-app-asar/                (1,752 files, 52,295,781 bytes)
+    ├── package.json & forge.config.js
+    ├── src/ (Electron main, preload, views, utils, assets)
+    ├── admin/ (index.html, keygen.js)
+    ├── node_modules/
+    ├── AGENTS.md, models_list.json, entitlements.plist
+    └── test_*.js
+</code></pre>
+
+<h2>6. Exact Clone Dependencies</h2>
+
+<h3>System & Build Toolchain</h3>
+<table>
+<tr><th>Requirement</th><th>Status</th><th>Details</th></tr>
+<tr><td>Node.js & npm</td><td class="ok">✅</td><td>Node v26.13.1, npm 11.17.0 (Electron 30/Forge 7 tested on Node 20–22; Node 26 may work)</td></tr>
+<tr><td>Git</td><td class="ok">✅</td><td>C:\Program Files\Git\cmd\git.exe</td></tr>
+<tr><td>.NET Framework 4.x</td><td class="ok">✅</td><td>C:\Windows\Microsoft.NET\Framework64\v4.0.30319 (maker-squirrel / Update.exe)</td></tr>
+<tr><td>C++ Build Tools</td><td class="warn">➖</td><td>Not needed — 0 .node native addons in node_modules</td></tr>
+<tr><td>Code Signing</td><td class="bad">❌</td><td>Optional — original was unsigned</td></tr>
+<tr><td>macOS/Linux Makers</td><td class="warn">➖</td><td>N/A on Windows — only @electron-forge/maker-squirrel needed</td></tr>
+</table>
+
+<h3>Project npm Dependencies</h3>
+<ul>
+  <li><strong>Runtime:</strong> @google/genai (^1.2.0), dotenv (^17.2.3), electron-squirrel-startup (^1.0.1), node-machine-id (^1.1.12), pdf-parse (^1.1.1), update-electron-app (^3.1.2)</li>
+  <li><strong>Frontend Assets:</strong> lit (2.7.4), marked (4.3.0), highlight.js (11.9.0) — already static in src/assets/</li>
+  <li><strong>DevDependencies:</strong> electron (^30.0.5), @electron-forge/cli (^7.8.1), @electron-forge/maker-squirrel (^7.8.1), @electron-forge/plugin-auto-unpack-natives (^7.8.1), @electron-forge/plugin-fuses (^7.8.1) + @electron/fuses (^1.8.0), javascript-obfuscator (^5.4.3) optional</li>
+</ul>
+
+<h3>External Services / API Keys</h3>
+<ul>
+  <li>Google Gemini API key (live audio + text)</li>
+  <li>Groq API key (chat, Whisper transcription, Llama 4 Scout vision)</li>
+  <li>Optional: NVIDIA NIM API key</li>
+</ul>
+
+<h2>7. Clean Clone Project Created</h2>
+<p>A clean, unobfuscated clone was scaffolded at <code>c:\Users\Acer\desier\desier-clone</code> (renamed to <strong>Alastrix</strong> per AGENTS.md) with:</p>
+<ul>
+  <li>All 9 implementation steps completed (overlay → packaging)</li>
+  <li>No hardcoded/obfuscated keys; .env-based config</li>
+  <li>Electron Fuses hardened, CSP strict, ASAR audit clean</li>
+  <li>Latest model catalog: gemini-4-hydrogen, openai/gpt-oss-120b, qwen/qwen3.8-27b</li>
+  <li>Output artifacts: Alastrix-1.0.0 Setup.exe (~132 MB), portable ZIP, Squirrel update feed</li>
+</ul>
+
+<footer style="margin-top: 3rem; padding-top: 2rem; border-top: 1px solid #e9ecef; font-size: 0.85em; color: #666;">
+Save this page as PDF (Ctrl+P). Based on REA static analysis of DesierAI-1.0.0.Setup.exe. Companion: 01-introduction-and-features.html and 02-implementation-to-final-output.html
+</footer>
+</body>
+</html>
